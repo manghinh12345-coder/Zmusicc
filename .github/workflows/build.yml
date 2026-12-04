@@ -1,0 +1,96 @@
+name: Build APK
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+      - name: Giai nen va dung cau hinh Gradle
+        run: |
+          mkdir work
+          unzip -q project.zip -d work
+          MANIFEST=$(find work -name AndroidManifest.xml -path "*/src/main/*" -not -path "*/build/*" | head -n1)
+          if [ -z "$MANIFEST" ]; then echo "KHONG TIM THAY src/main/AndroidManifest.xml, gui cau truc thu muc cho Claude"; find work -maxdepth 4 | head -50; exit 1; fi
+          MODULE=$(dirname "$(dirname "$(dirname "$MANIFEST")")")
+          ROOT=$(dirname "$MODULE")
+          echo "MODULE=$MODULE" >> $GITHUB_ENV
+          echo "ROOT=$ROOT" >> $GITHUB_ENV
+          python3 - "$MANIFEST" <<'PY'
+          import re, sys
+          p = sys.argv[1]
+          s = open(p, encoding='utf-8').read()
+          s = re.sub(r'\s+package="[^"]*"', '', s)
+          s = re.sub(r'\s+android:versionCode="[^"]*"', '', s)
+          s = re.sub(r'\s+android:versionName="[^"]*"', '', s)
+          s = re.sub(r'<uses-sdk[^>]*/>', '', s)
+          if 'extractNativeLibs' not in s:
+              s = s.replace('<application', '<application android:extractNativeLibs="true"', 1)
+          if 'requestLegacyExternalStorage' not in s:
+              s = s.replace('<application', '<application android:requestLegacyExternalStorage="true"', 1)
+          open(p, 'w', encoding='utf-8').write(s)
+          PY
+          cat > "$MODULE/build.gradle" <<'EOF'
+          plugins {
+              id 'com.android.application'
+          }
+          android {
+              namespace 'com.mycompany.zmux'
+              compileSdk 34
+              defaultConfig {
+                  applicationId "com.mycompany.zmux"
+                  minSdk 24
+                  targetSdk 29
+                  versionCode 1
+                  versionName "1.0"
+                  ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_1_8
+                  targetCompatibility JavaVersion.VERSION_1_8
+              }
+              packagingOptions {
+                  jniLibs { useLegacyPackaging = true }
+              }
+          }
+          dependencies {
+              implementation fileTree(dir: 'libs', include: ['*.jar'])
+              implementation "io.github.junkfood02.youtubedl-android:library:0.18.1"
+              implementation "io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1"
+          }
+          EOF
+          cat > "$ROOT/build.gradle" <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+          }
+          EOF
+          cat > "$ROOT/settings.gradle" <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "Zmusic"
+          include ':app'
+          EOF
+          printf 'org.gradle.jvmargs=-Xmx2048m\nandroid.useAndroidX=true\n' > "$ROOT/gradle.properties"
+      - name: Build
+        run: cd "$ROOT" && gradle assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Zmusic-apk
+          path: work/**/outputs/apk/debug/*.apk
