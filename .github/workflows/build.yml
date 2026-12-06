@@ -58,6 +58,18 @@ jobs:
               packagingOptions {
                   jniLibs { useLegacyPackaging = true }
               }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.debug
+                      minifyEnabled false
+                      shrinkResources false
+                      debuggable false
+                  }
+              }
+              lint {
+                  abortOnError false
+                  checkReleaseBuilds false
+              }
           }
           dependencies {
               implementation fileTree(dir: 'libs', include: ['*.jar'])
@@ -87,10 +99,10 @@ jobs:
           rootProject.name = "Zmusic"
           include ':app'
           EOF
-          printf 'org.gradle.jvmargs=-Xmx2048m\nandroid.useAndroidX=true\n' > "$ROOT/gradle.properties"
+          printf 'org.gradle.jvmargs=-Xmx3g\norg.gradle.parallel=true\norg.gradle.caching=true\nandroid.useAndroidX=true\n' > "$ROOT/gradle.properties"
       - name: Build
-        run: cd "$ROOT" && gradle assembleDebug --stacktrace
+        run: cd "$ROOT" && gradle assembleRelease --stacktrace --parallel --build-cache
       - uses: actions/upload-artifact@v4
         with:
           name: Zmusic-apk
-          path: work/**/outputs/apk/debug/*.apk
+          path: work/**/outputs/apk/release/*.apk
